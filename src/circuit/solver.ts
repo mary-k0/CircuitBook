@@ -1,5 +1,5 @@
 import type { Comp, Pt, Wire } from '../lib/types'
-import { DEF, pinPos, route } from './parts'
+import { DEF, is3, pinPos, route } from './parts'
 /*
  * Modified nodal analysis with trapezoidal integration. Wires are tiny resistors, so every wire
  * segment has its own real current, which the flow animation uses. Logic gates sit in the same
@@ -14,7 +14,7 @@ export class Sim {
   t = 0; N = 0; segs: Seg[] = []; warn = ''
   private pin = new Map<string, number[]>(); private x: Float64Array = new Float64Array(0); private vs = new Map<string, number>(); private M = 0
   private st = new Map<string, St>(); private lu: Float64Array | null = null; private perm: Int32Array | null = null; private luDt = 0
-  private be = true; private gnd: number[] = []; private nonlin: boolean; private out = new Map<string, boolean>(); private vd = new Map<string, number>()
+  private be = true; private gnd: number[] = []; /** Lines of a delta source with no ground of its own, held loosely around 0 V. */ private soft: number[] = []; private nonlin: boolean; private out = new Map<string, boolean>(); private vd = new Map<string, number>()
   constructor(public comps: Comp[], public wires: Wire[]) {
     this.nonlin = comps.some(c => c.type === 'diode' || c.type === 'led'); this.build()
   }
@@ -58,11 +58,14 @@ export class Sim {
     for (const c of this.comps) this.group.set(c.id, gf(this.pin.get(c.id)![0])); for (const s of this.segs) this.group.set(s.wire, gf(s.n1))
     const has = new Set<number>()
     for (const c of this.comps) if (c.type === 'ground') { const n = this.pin.get(c.id)![0]; this.gnd.push(n); has.add(fi(n)) }
-    for (const c of this.comps) if (['battery', 'dc', 'ac'].includes(c.type)) { const n = this.pin.get(c.id)![1]; if (!has.has(fi(n))) { has.add(fi(n)); this.gnd.push(n) } }
-    let m = this.N; for (const c of this.comps) if (['battery', 'dc', 'ac', 'ammeter'].includes(c.type)) this.vs.set(c.id, m++)
+    for (const c of this.comps) if (['battery', 'dc', 'ac', 'three'].includes(c.type)) { const n = this.pin.get(c.id)![c.type === 'three' ? 3 : 1]; if (!has.has(fi(n))) { has.add(fi(n)); this.gnd.push(n) } }
+    for (const c of this.comps) if (c.type === 'delta') { const p = this.pin.get(c.id)!; if (!has.has(fi(p[0]))) { has.add(fi(p[0])); this.soft.push(...p) } }
+    let m = this.N; for (const c of this.comps) if (is3(c.type)) { this.vs.set(c.id, m); m += 3 } else if (['battery', 'dc', 'ac', 'ammeter'].includes(c.type)) this.vs.set(c.id, m++)
     this.M = m; this.x = new Float64Array(m)
     for (const c of this.comps) { if (c.type === 'capacitor' || c.type === 'inductor') this.st.set(c.id, { v: 0, i: 0 }); if (GATES.includes(c.type)) this.out.set(c.id, false) }
   }
+  /** The two ends of one winding of a source. */
+  private ends(c: Comp, q: number): [number, number] { const p = this.pin.get(c.id)!; return c.type === 'three' ? [p[q], p[3]] : c.type === 'delta' ? [p[q], p[(q + 1) % 3]] : [p[0], p[1]] }
   private logic(c: Comp) { return DEF[c.type].group === 'Logic' }
   /** Swap in edited values without losing charge or time. */
   update(comps: Comp[]) { this.comps = comps; this.lu = null; this.be = true }
@@ -71,7 +74,7 @@ export class Sim {
     if (c.type === 'clock') return (this.t * c.p.f) % 1 < 0.5
     return this.out.get(c.id) ?? false
   }
-  private srcV(c: Comp, t: number) { return c.type === 'ammeter' ? 0 : c.type === 'ac' ? c.p.v * Math.sin(2 * Math.PI * c.p.f * t) : c.p.v }
+  private srcV(c: Comp, t: number) { return c.type === 'ammeter' ? 0 : c.type === 'ac' ? c.p.v * Math.sin(2 * Math.PI * c.p.f * t + (c.p.ph ?? 0) * Math.PI / 180) : c.p.v }
   step(dt: number) {
     const M = this.M; if (!M) return
     for (const c of this.comps) if (GATES.includes(c.type)) {
@@ -82,7 +85,8 @@ export class Sim {
     const rhs = (z: Float64Array) => {
       for (const c of this.comps) {
         const p = this.pin.get(c.id)!, s = this.st.get(c.id)
-        if (this.vs.has(c.id)) z[this.vs.get(c.id)!] = this.srcV(c, this.t)
+        if (is3(c.type)) for (let k = 0; k < 3; k++) z[this.vs.get(c.id)! + k] = c.p.v * Math.sin(2 * Math.PI * (c.p.f * this.t - k / 3))
+        else if (this.vs.has(c.id)) z[this.vs.get(c.id)!] = this.srcV(c, this.t)
         else if (c.type === 'capacitor') { const g = (be ? 1 : 2) * c.p.c / dt, ieq = g * s!.v + (be ? 0 : s!.i); z[p[0]] += ieq; z[p[1]] -= ieq }
         else if (c.type === 'inductor') { const g = dt / ((be ? 1 : 2) * c.p.l), ieq = s!.i + (be ? 0 : g * s!.v); z[p[0]] -= ieq; z[p[1]] += ieq }
         else if (this.logic(c) && c.type !== 'output') z[p[p.length - 1]] += this.high(c) ? HIGH / 50 : 0
@@ -92,10 +96,11 @@ export class Sim {
       const A = new Float64Array(M * M); const g2 = (a: number, b: number, g: number) => { A[a * M + a] += g; A[b * M + b] += g; A[a * M + b] -= g; A[b * M + a] -= g }
       for (let i = 0; i < this.N; i++) A[i * M + i] += 1e-12
       for (const n of this.gnd) A[n * M + n] += 1e6
+      for (const n of this.soft) A[n * M + n] += 1e-6
       for (const s of this.segs) if (s.n1 !== s.n2) g2(s.n1, s.n2, 1 / RW)
       for (const c of this.comps) {
         const p = this.pin.get(c.id)!
-        if (this.vs.has(c.id)) { const k = this.vs.get(c.id)!; A[p[0] * M + k] += 1; A[p[1] * M + k] -= 1; A[k * M + p[0]] += 1; A[k * M + p[1]] -= 1; A[k * M + k] -= 1e-6 }
+        if (this.vs.has(c.id)) for (let q = 0; q < (is3(c.type) ? 3 : 1); q++) { const k = this.vs.get(c.id)! + q, [a, b] = this.ends(c, q); A[a * M + k] += 1; A[b * M + k] -= 1; A[k * M + a] += 1; A[k * M + b] -= 1; A[k * M + k] -= c.type === 'delta' ? 1e-3 : 1e-6 }
         else if (c.type === 'resistor' || c.type === 'lamp') g2(p[0], p[1], 1 / Math.max(1e-6, c.p.r))
         else if (c.type === 'switch') g2(p[0], p[1], c.p.on ? 1 / RW : 1e-12)
         else if (c.type === 'voltmeter') g2(p[0], p[1], 1e-7)
@@ -140,11 +145,12 @@ export class Sim {
     this.warn = mx > 500 ? 'Short circuit: the current is far beyond what real parts survive.' : ''
   }
   /** Voltage across a part. Logic parts report the level on their output, or input for Output. */
-  v(id: string): number { const p = this.pin.get(id), c = this.comps.find(q => q.id === id); if (!p || !c) return 0; return this.logic(c) ? this.x[p[p.length - 1]] : p.length < 2 ? this.x[p[0]] : this.x[p[0]] - this.x[p[1]] }
+  v(id: string, k = 0): number { const p = this.pin.get(id), c = this.comps.find(q => q.id === id); if (!p || !c) return 0; if (is3(c.type)) { const [a, b] = this.ends(c, k); return this.x[a] - this.x[b] } return this.logic(c) ? this.x[p[p.length - 1]] : p.length < 2 ? this.x[p[0]] : this.x[p[0]] - this.x[p[1]] }
   /** Current through a part, first pin to second. Sources report what they deliver. */
-  i(id: string): number {
+  i(id: string, k = 0): number {
     const c = this.comps.find(q => q.id === id), p = this.pin.get(id); if (!c || !p) return 0; const v = this.v(id)
-    if (this.vs.has(id)) return (c.type === 'ammeter' ? 1 : -1) * this.x[this.vs.get(id)!]
+    if (c.type === 'delta') { const w = this.vs.get(id)!; return this.x[w + (k + 2) % 3] - this.x[w + k] } // what leaves through the line
+    if (this.vs.has(id)) return (c.type === 'ammeter' ? 1 : -1) * this.x[this.vs.get(id)! + k]
     if (c.type === 'resistor' || c.type === 'lamp') return v / Math.max(1e-6, c.p.r)
     if (c.type === 'switch') return c.p.on ? v / RW : 0
     if (c.type === 'voltmeter') return v * 1e-7
@@ -157,9 +163,34 @@ export class Sim {
   probe(x: number, y: number, r = 40): { at: Pt; read: () => { v: number; i: number } } | null {
     let d = r, out: { at: Pt; read: () => { v: number; i: number } } | null = null
     for (const s of this.segs) for (let k = 1; k < s.pts.length; k++) { const [x1, y1] = s.pts[k - 1], [x2, y2] = s.pts[k], l = (x2 - x1) ** 2 + (y2 - y1) ** 2, u = l ? Math.max(0, Math.min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / l)) : 0, at: Pt = [x1 + u * (x2 - x1), y1 + u * (y2 - y1)], e = Math.hypot(x - at[0], y - at[1]); if (e < d - 0.01) { d = e; out = { at, read: () => ({ v: this.x[s.n1], i: s.i }) } } }
-    for (const c of this.comps) DEF[c.type].pins.forEach((_, k) => { const at = pinPos(c, k), e = Math.hypot(x - at[0], y - at[1]); if (e < d - 3) { d = e; const n = this.pin.get(c.id)![k]; out = { at, read: () => ({ v: this.x[n], i: this.i(c.id) }) } } }); return out
+    for (const c of this.comps) DEF[c.type].pins.forEach((_, k) => { const at = pinPos(c, k), e = Math.hypot(x - at[0], y - at[1]); if (e < d - 3) { d = e; const n = this.pin.get(c.id)![k]; out = { at, read: () => ({ v: this.x[n], i: this.i(c.id, is3(c.type) ? Math.min(k, 2) : 0) }) } } }); return out
+  }
+  /** Steady state at one frequency, as complex peak values measured against sin(ωt). Batteries and DC sources count as 0 V. */
+  ac(f: number): { v: (id: string, k?: number) => Cx; i: (id: string, k?: number) => Cx } {
+    const M = this.M, w = 2 * Math.PI * f, A = new Float64Array(M * M), B = new Float64Array(M * M), zr = new Float64Array(M), zi = new Float64Array(M), cm = new Map(this.comps.map(c => [c.id, c]))
+    const y = (c: Comp): Cx => c.type === 'resistor' || c.type === 'lamp' ? [1 / Math.max(1e-6, c.p.r), 0] : c.type === 'capacitor' ? [0, w * c.p.c] : c.type === 'inductor' ? [0, -1 / (w * c.p.l)] : c.type === 'switch' ? [c.p.on ? 1 / RW : 1e-12, 0] : [1e-12, 0]
+    const put = (a: number, b: number, [g, h]: Cx) => { for (const [i, j, s] of [[a, a, 1], [b, b, 1], [a, b, -1], [b, a, -1]]) { A[i * M + j] += s * g; B[i * M + j] += s * h } }
+    for (let i = 0; i < this.N; i++) A[i * M + i] += 1e-12; for (const n of this.gnd) A[n * M + n] += 1e6; for (const n of this.soft) A[n * M + n] += 1e-6; for (const s of this.segs) if (s.n1 !== s.n2) put(s.n1, s.n2, [1 / RW, 0])
+    for (const c of this.comps) {
+      const p = this.pin.get(c.id)!, b0 = this.vs.get(c.id); if (b0 == null) { if (p.length === 2) put(p[0], p[1], y(c)); continue }
+      const three = is3(c.type); for (let q = 0; q < (three ? 3 : 1); q++) { const k = b0 + q, [a, b] = this.ends(c, q), g = three ? -q * 2 * Math.PI / 3 : (c.p.ph ?? 0) * Math.PI / 180, v = three || c.type === 'ac' ? c.p.v : 0; A[a * M + k] += 1; A[b * M + k] -= 1; A[k * M + a] += 1; A[k * M + b] -= 1; A[k * M + k] -= c.type === 'delta' ? 1e-3 : 1e-6; zr[k] = v * Math.cos(g); zi[k] = v * Math.sin(g) }
+    }
+    csolve(A, B, zr, zi, M); const x = (n: number): Cx => [zr[n], zi[n]], v = (id: string, k = 0): Cx => { const c = cm.get(id)!, p = this.pin.get(id)!, [ea, eb] = this.ends(c, k), a = x(is3(c.type) ? ea : p[k]), b = is3(c.type) ? x(eb) : p.length > 1 ? x(p[1]) : [0, 0]; return [a[0] - b[0], a[1] - b[1]] }
+    return { v, i: (id, k = 0) => { const c = cm.get(id)!, b = this.vs.get(id); if (b != null) { if (c.type === 'delta') { const q = x(b + (k + 2) % 3), r = x(b + k); return [q[0] - r[0], q[1] - r[1]] } const q = x(b + k), s = c.type === 'ammeter' ? 1 : -1; return [s * q[0], s * q[1]] } const [g, h] = y(c), u = v(id); return [g * u[0] - h * u[1], g * u[1] + h * u[0]] } }
   }
   isHigh(id: string) { return this.v(id) > TH }
+}
+export type Cx = [number, number]
+/** Gaussian elimination on A + jB, leaving the answer in zr + j·zi. */
+function csolve(A: Float64Array, B: Float64Array, zr: Float64Array, zi: Float64Array, n: number) {
+  for (let k = 0; k < n; k++) {
+    let m = k, b = 0; for (let i = k; i < n; i++) { const v = Math.hypot(A[i * n + k], B[i * n + k]); if (v > b) { b = v; m = i } }
+    if (!b) { A[k * n + k] = 1e-18; b = 1e-18; m = k }
+    if (m !== k) { for (let j = k; j < n; j++) for (const X of [A, B]) { const t = X[k * n + j]; X[k * n + j] = X[m * n + j]; X[m * n + j] = t } for (const z of [zr, zi]) { const t = z[k]; z[k] = z[m]; z[m] = t } }
+    const dr = A[k * n + k], di = B[k * n + k], d = dr * dr + di * di
+    for (let i = k + 1; i < n; i++) { const a = A[i * n + k], c = B[i * n + k]; if (!a && !c) continue; const fr = (a * dr + c * di) / d, fi = (c * dr - a * di) / d; for (let j = k; j < n; j++) { const p = A[k * n + j], q = B[k * n + j]; A[i * n + j] -= fr * p - fi * q; B[i * n + j] -= fr * q + fi * p } const p = zr[k], q = zi[k]; zr[i] -= fr * p - fi * q; zi[i] -= fr * q + fi * p }
+  }
+  for (let i = n - 1; i >= 0; i--) { let r = zr[i], s = zi[i]; for (let j = i + 1; j < n; j++) { const a = A[i * n + j], b = B[i * n + j]; r -= a * zr[j] - b * zi[j]; s -= a * zi[j] + b * zr[j] } const a = A[i * n + i], b = B[i * n + i], d = a * a + b * b; zr[i] = (r * a + s * b) / d; zi[i] = (s * a - r * b) / d }
 }
 const dio = (c: Comp) => c.type === 'led' ? { is: 1e-18, nvt: 0.0517 } : { is: 1e-14, nvt: 0.02585 }
 function factor(A: Float64Array, n: number): Int32Array {
@@ -180,7 +211,7 @@ function solve(A: Float64Array, p: Int32Array, n: number, b: Float64Array): Floa
 }
 /** Picks a step size and how much circuit time passes per real second, so waveforms are readable. */
 export function timing(comps: Comp[]): { dt: number; rate: number } {
-  const f = comps.filter(c => c.type === 'ac' || c.type === 'clock').map(c => c.p.f)
+  const f = comps.filter(c => c.type === 'ac' || is3(c.type) || c.type === 'clock').map(c => c.p.f)
   if (f.length) { const lo = Math.min(...f), hi = Math.max(...f), rate = 0.5 / lo; return { rate, dt: Math.max(1 / (hi * 120), rate / 60 / 300) } }
   const R = comps.filter(c => c.type === 'resistor' || c.type === 'lamp').reduce((s, c) => s + c.p.r, 0) || 1
   const tau = comps.map(c => c.type === 'capacitor' ? c.p.c * R : c.type === 'inductor' ? c.p.l / R : 0).filter(Boolean)

@@ -4,7 +4,7 @@ import type { Notebook, Page, Settings } from './types'
 import { blobToDataURL, dataURLToBlob } from './util'
 export async function makeBackup(): Promise<Blob> {
   await flushMeta(); const s = useStore.getState(), live = new Set([...s.notebooks, ...s.sims].flatMap(n => n.pages)), pages = (await pagesAll()).filter(p => live.has(p.id)), ids = new Set<string>()
-  s.notebooks.forEach(n => n.cover.blob && ids.add(n.cover.blob)); pages.forEach(p => { if (p.pdf) ids.add(p.pdf.blob); p.items.forEach(i => i.t === 'image' && ids.add(i.blob)) }); s.clips.forEach(c => c.items.forEach(i => i.t === 'image' && ids.add(i.blob)))
+  s.notebooks.forEach(n => n.cover.blob && ids.add(n.cover.blob)); pages.forEach(p => { if (p.pdf) ids.add(p.pdf.blob); p.book?.forEach(b => b.img && ids.add(b.img)); p.items.forEach(i => i.t === 'image' && ids.add(i.blob)) }); s.clips.forEach(c => c.items.forEach(i => i.t === 'image' && ids.add(i.blob)))
   const blobs: Record<string, string> = {}; for (const id of ids) { const b = await blobGet(id); if (b) blobs[id] = await blobToDataURL(b) }
   const settings: Settings = { ...s.settings, geminiKey: '', claudeKey: '', driveEmail: '' } // private keys never leave the device
   return new Blob([JSON.stringify({ app: 'CircuitBook', version: 1, date: new Date().toISOString(), kv: { folders: s.folders, notebooks: s.notebooks, tasks: s.tasks, maps: s.maps, sims: s.sims, clips: s.clips, settings }, pages, blobs })], { type: 'application/json' })

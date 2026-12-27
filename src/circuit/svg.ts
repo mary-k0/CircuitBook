@@ -2,7 +2,7 @@ import type { ClipItem, Comp, Img, Item, Wire } from '../lib/types'
 import { blobPut } from '../lib/db'
 import { useStore } from '../lib/store'
 import { fmtUnit, uid } from '../lib/util'
-import { DEF, pinPos, route, span } from './parts'
+import { DEF, is3, pinPos, route, span } from './parts'
 const esc = (s: string) => s.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`), n = (v: number) => +v.toFixed(2)
 /** The circuit as a stand-alone SVG drawing, sized to fit. */
 export function circuitSVG(items: Item[], colored = true): { svg: string; w: number; h: number } | null {
@@ -15,7 +15,7 @@ export function circuitSVG(items: Item[], colored = true): { svg: string; w: num
     for (const p of d.parts) s += `<path d="${p.d}" fill="${colored && p.f ? p.f : 'none'}" stroke="${p.s === 'none' ? 'none' : colored && p.s ? p.s : ink}"${p.w ? ` stroke-width="${p.w}"` : ''}/>`
     if (c.type === 'switch') s += `<path d="M-17-1${c.p.on ? 'L17-1' : 'L14-16'}" stroke="${ink}" stroke-width="2.4"/>`
     out.push(`<g transform="translate(${n(c.x)} ${n(c.y)}) rotate(${c.rot})">${s}</g>`); d.pins.forEach((_, i) => { const p = pinPos(c, i); see(p[0], p[1]); end(...p) }); see(c.x, c.y, d.h)
-    let t = c.type === 'input' ? (c.p.on ? '1' : '0') : d.value ? fmtUnit(c.p[d.value], d.params.find(p => p.k === d.value)!.unit) : ''; if (c.type === 'ac') t += ', ' + fmtUnit(c.p.f, 'Hz')
+    let t = c.type === 'input' ? (c.p.on ? '1' : '0') : d.value ? fmtUnit(c.p[d.value], d.params.find(p => p.k === d.value)!.unit) : ''; if (c.type === 'ac' || is3(c.type)) t += ', ' + fmtUnit(c.p.f, 'Hz'); if (c.p.ph) t += `, ${c.p.ph}°`
     if (t) { const mid = c.type === 'input', x = side && !mid ? c.x + d.h + 6 : c.x, y = mid ? c.y + 5 : side ? c.y + 4 : c.y + d.h + 15; out.push(`<text x="${n(x)}" y="${n(y)}" text-anchor="${side && !mid ? 'start' : 'middle'}" font-size="${mid ? 15 : 11}">${esc(t)}</text>`); if (side) see(x + t.length * 7, y); else see(x, y + 3, 0) }
   }
   for (const [k, v] of ends) if (v > 2) { const [x, y] = k.split(' '); out.push(`<circle cx="${x}" cy="${y}" r="3.6" fill="${wire}" stroke="none"/>`) }

@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private final ExecutorService io = Executors.newFixedThreadPool(3);
     private final Map<String, File> saves = new ConcurrentHashMap<>();
+    private LocalAi ai;
     private ValueCallback<Uri[]> picking;
     private String saveCall, authCall;
     private File saveFile;
@@ -88,6 +89,7 @@ public class MainActivity extends Activity {
             v.setPadding(i.left, i.top, i.right, i.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
+        ai = new LocalAi(this);
         startWeb();
         if (state == null) share(getIntent());
     }
@@ -137,11 +139,12 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (picking != null) picking.onReceiveValue(null);
                 picking = cb;
-                String type = "*/*";
-                for (String t : p.getAcceptTypes()) {
-                    if (t.startsWith("image/") || t.equals("application/pdf")) { type = t; break; }
+                java.util.LinkedHashSet<String> types = new java.util.LinkedHashSet<>();
+                for (String list : p.getAcceptTypes()) {
+                    for (String t : list.split(",")) if (t.contains("/")) types.add(t.trim());
                 }
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type);
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(types.size() == 1 ? types.iterator().next() : "*/*");
+                if (types.size() > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
                 try {
                     startActivityForResult(i, REQ_PICK);
                 } catch (ActivityNotFoundException e) {
@@ -211,6 +214,24 @@ public class MainActivity extends Activity {
                     }
                     case "driveToken": driveToken(id, a.optBoolean("interactive"), a.optString("stale")); break;
                     case "driveSignOut": io.execute(() -> { signOut(a.optString("token")); ok(id, null); }); break;
+                    case "aiStatus": io.execute(() -> {
+                        try { ok(id, ai.status(a.optString("model"))); } catch (Exception e) { fail(id, e.getMessage()); }
+                    }); break;
+                    case "aiDownload": io.execute(() -> {
+                        try {
+                            ai.download(a.optString("model"), a.optString("url"), a.optLong("size"), a.optString("sha"));
+                            ok(id, null);
+                        } catch (Exception e) { fail(id, e.getMessage()); }
+                    }); break;
+                    case "aiRemove": io.execute(() -> {
+                        try { ai.remove(a.optString("model")); ok(id, null); } catch (Exception e) { fail(id, "The model could not be deleted"); }
+                    }); break;
+                    case "aiAsk": ai.ask(a.optString("model"), a.optString("prompt"), a.optString("picture"), a.optString("schema"), new LocalAi.Reply() {
+                        @Override public void text(String t) { js("window.__aiText&&window.__aiText(" + JSONObject.quote(t) + ")"); }
+                        @Override public void done(String t) { ok(id, t); }
+                        @Override public void failed(String m) { fail(id, m); }
+                    }); break;
+                    case "aiStop": ai.stop(); ok(id, null); break;
                     default: fail(id, "Unknown request");
                 }
             } catch (Exception e) {
@@ -487,7 +508,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_BACKGROUND) ai.rest();
+    }
+
+    @Override
     protected void onDestroy() {
+        ai.close();
         io.shutdown();
         web.destroy();
         super.onDestroy();

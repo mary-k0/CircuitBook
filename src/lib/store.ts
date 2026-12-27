@@ -1,17 +1,17 @@
 import { create } from 'zustand'
 import { useMemo } from 'react'
-import { kvGet, kvSet, pageDel, pageGet, pagePut } from './db'
+import { kvGet, kvSet, pageDel, pageGet, pagePut, pagesPut } from './db'
 import type { ClipItem, NoteDefaults, Cover, Folder, MindMap, Notebook, Page, Settings, Task } from './types'
 import { resolveTheme } from '../theme/themes'
 import { uid } from './util'
 
 export type Route =
   | { s: 'library'; folder: string | null } | { s: 'favorites' } | { s: 'tags'; tag?: string } | { s: 'tasks' } | { s: 'maps'; id?: string }
-  | { s: 'simulator' } | { s: 'pomodoro' } | { s: 'settings'; tab?: string } | { s: 'new' } | { s: 'cover'; id: string | null } | { s: 'note'; id: string; page?: string; map?: boolean }
+  | { s: 'simulator'; id?: string } | { s: 'pomodoro' } | { s: 'settings'; tab?: string } | { s: 'new' } | { s: 'cover'; id: string | null } | { s: 'note'; id: string; page?: string; map?: boolean }
 
 export const DEFAULTS: Settings = {
   theme: 'forest', custom: { bg: '#eef0f8', surface: '#ffffff', accent: '#4a55b8', text: '#23253a', radius: 16, dark: false },
-  dock: 'top', lastDock: 'top', floatAt: { x: 0.06, y: 0.84 }, toolOrder: ['pen', 'quick', 'eraser', 'lasso', 'hand', 'tape', 'shapes', 'text', 'circuit', 'ruler', 'laser', 'image', 'pdf', 'clipboard', 'undo', 'redo'],
+  dock: 'top', lastDock: 'top', floatAt: { x: 0.06, y: 0.84 }, toolOrder: ['pen', 'quick', 'eraser', 'lasso', 'hand', 'tape', 'shapes', 'text', 'restyle', 'circuit', 'ruler', 'laser', 'undo', 'redo'],
   def: { mode: 'paged', size: 'A4', orientation: 'portrait', paper: { style: 'ruled', grid: 8, tint: '#ffffff' } }, ruler: { kind: 'straight', width: 16, len: 200, size: 110 }, scribble: true, hiColors: ['#ffe373', '#ffb3cf', '#a5dcf7'],
   fullTools: ['pen', 'eraser', 'undo'], fingerDraw: false, spenClick: 'last', spenHold: 'eraser', holdToSnap: true,
   gestures: true, gest: { two: 'undo', three: 'redo', one: 'none' }, quick: true, quickColors: ['#1f2a44', '#c4314b', '#1b6fc2'],
@@ -22,9 +22,10 @@ export const DEFAULTS: Settings = {
   pen: 'fountain', palette: ['#1f2a44', '#1d1d1f', '#c4314b', '#e0762f', '#e6b022', '#2f7d4f', '#1b6fc2', '#6a3fb0', '#d0578f', '#7b5a3c', '#ffffff'],
   tapePattern: 'stripes', tapeColor: '#e88fa6', tapeWidth: 26, tapeStraight: true,
   shape: 'rect', shapeColor: '#1f2a44', shapeWidth: 2.5, shapeFill: false, eraserWidth: 22, eraserWhole: true, eraserKind: 'smart',
-  circuitColored: true, flowSpeed: 1, showFlow: true, labSide: 'bottom',
-  aiProvider: 'gemini', geminiKey: '', claudeKey: '', keepInk: false,
-  pomo: { focus: 25, short: 5, long: 15, rounds: 4, autoNext: false, chime: true }, pomoFloat: false, view: 'grid', driveAuto: false, driveLast: 0, driveEmail: '',
+  text: { size: 18, color: '', font: 'clean' }, dogEar: false, restyle: { color: '#1b6fc2', useColor: true, width: 3, useWidth: true, scale: 1.25, useScale: false, by: 'arrow' },
+  circuitColored: true, flowSpeed: 1, showFlow: true, labSide: 'bottom', labSize: 0.42, labHidden: false, labScopes: true,
+  aiProvider: 'gemini', localModel: 'gemma-e2b', geminiKey: '', claudeKey: '', keepInk: false,
+  pomo: { focus: 25, short: 5, long: 15, rounds: 4, autoNext: false, chime: true }, pomoFloat: false, book: false, view: 'grid', driveAuto: false, driveLast: 0, driveEmail: '',
 }
 export const blankCover = (): Cover => ({ kind: 'color', color: '#c2566b', color2: '#f6dfe3', ink: [], label: true })
 export type Draft = Pick<Notebook, 'title' | 'cover' | 'mode' | 'size' | 'orientation' | 'paper'> & { folderId: string | null }
@@ -50,7 +51,8 @@ export async function loadAll() {
   const o: any = {}; KEYS.forEach((k, i) => { if (v[i]) o[k] = v[i] })
   const st = o.settings ?? {}
   const order = ((st.toolOrder ?? DEFAULTS.toolOrder) as string[]).filter(t => DEFAULTS.toolOrder.includes(t))
-  o.settings = { ...DEFAULTS, ...st, pens: { ...DEFAULTS.pens, ...st.pens }, pomo: { ...DEFAULTS.pomo, ...st.pomo }, custom: { ...DEFAULTS.custom, ...st.custom }, gest: { ...DEFAULTS.gest, ...st.gest }, ruler: { ...DEFAULTS.ruler, ...st.ruler }, def: { ...DEFAULTS.def, ...st.def, paper: { ...DEFAULTS.def.paper, ...st.def?.paper } }, toolOrder: [...order, ...DEFAULTS.toolOrder.filter(t => !order.includes(t))] }
+  DEFAULTS.toolOrder.forEach((t, i) => { if (!order.includes(t)) order.splice(i ? order.indexOf(DEFAULTS.toolOrder[i - 1]) + 1 : 0, 0, t) }) // new tools sit beside their usual neighbour
+  o.settings = { ...DEFAULTS, ...st, pens: { ...DEFAULTS.pens, ...st.pens }, pomo: { ...DEFAULTS.pomo, ...st.pomo }, custom: { ...DEFAULTS.custom, ...st.custom }, gest: { ...DEFAULTS.gest, ...st.gest }, ruler: { ...DEFAULTS.ruler, ...st.ruler }, text: { ...DEFAULTS.text, ...st.text }, def: { ...DEFAULTS.def, ...st.def, paper: { ...DEFAULTS.def.paper, ...st.def?.paper } }, restyle: { ...DEFAULTS.restyle, ...st.restyle }, toolOrder: order }
   set({ ...o, ready: true })
 }
 let timer: any; const dirty = new Set<string>()
@@ -87,6 +89,10 @@ export async function createNotebook(d: Draft): Promise<string> {
   const id = uid(), p = blankPage(id); await pagePut(p); const now = Date.now()
   const nb: Notebook = { id, ...d, title: d.title.trim() || 'Untitled notebook', favorite: false, tags: [], pages: [p.id], created: now, updated: now }
   set(s => ({ notebooks: [nb, ...s.notebooks], changed: now })); await flushMeta(); return id
+}
+/** Adds a notebook whose pages already exist, such as an imported book. */
+export async function addNotebook(d: Draft & { id: string }, pages: Page[]): Promise<string> {
+  await pagesPut(pages); const now = Date.now(), nb: Notebook = { ...d, favorite: false, tags: [], pages: pages.map(p => p.id), created: now, updated: now }; set(s => ({ notebooks: [nb, ...s.notebooks], changed: now })); await flushMeta(); return d.id
 }
 export async function deleteNotebook(id: string) {
   const nb = get().notebooks.find(n => n.id === id); if (!nb) return

@@ -34,6 +34,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    // Nobody runs this on an Intel tablet, and those libraries are large.
+    packaging { jniLibs { excludes += ['**/x86_64/**', '**/x86/**'] } }
     lint { checkReleaseBuilds false }
 }
 
@@ -41,4 +43,5 @@ dependencies {
     implementation 'androidx.core:core:1.17.0'
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'com.google.android.gms:play-services-auth:21.4.0'
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.21.0'
 }

@@ -13,7 +13,9 @@ const inL = 'M-40-10H-20M-40 10H-20', inO = 'M-40-10H-19M-40 10H-19', bub = 'M20
 export const DEFS: Def[] = [
   { type: 'battery', name: 'Battery', group: 'Sources', pins: two, h: 20, value: 'v', params: [V], parts: [{ d: 'M-40 0H-9M9 0H40' }, { d: 'M-9-18V18', s: '#c4314b', w: 2.4 }, { d: 'M-3-9V9', w: 4 }, { d: 'M3-18V18', s: '#c4314b', w: 2.4 }, { d: 'M9-9V9', w: 4 }, { d: 'M-24-14h8M-20-18v8', s: '#c4314b', w: 1.6 }] },
   { type: 'dc', name: 'DC source', group: 'Sources', pins: two, h: 22, value: 'v', params: [V], parts: [{ d: leads }, { d: circ(22), f: '#fbdcc4', s: '#b8541a' }, { d: 'M-14 0h9M-9.500-4.500v9M6 0h9', s: '#b8541a' }] },
-  { type: 'ac', name: 'AC source', group: 'Sources', pins: two, h: 22, value: 'v', params: [{ ...V, label: 'Peak voltage', def: 12 }, F], parts: [{ d: leads }, { d: circ(22), f: '#d9e6fb', s: '#2a5fb8' }, { d: 'M-13 0C-9-14-4-14 0 0S9 14 13 0', s: '#2a5fb8' }] },
+  { type: 'ac', name: 'AC source', group: 'Sources', pins: two, h: 22, value: 'v', params: [{ ...V, label: 'Peak voltage', def: 12 }, F, { k: 'ph', label: 'Phase angle', unit: '°', def: 0, min: -180, max: 180 }], parts: [{ d: leads }, { d: circ(22), f: '#d9e6fb', s: '#2a5fb8' }, { d: 'M-13 0C-9-14-4-14 0 0S9 14 13 0', s: '#2a5fb8' }] },
+  { type: 'three', name: 'Y source', group: 'Sources', pins: [[40, -40], [40, 0], [40, 40], [-40, 0]], h: 44, value: 'v', params: [{ ...V, label: 'Peak voltage, line to neutral', def: 325, max: 1000 }, F], parts: [{ d: 'M0-26V-40H40', s: '#8a4b1f', w: 2.4 }, { d: 'M26 0H40', w: 2.4 }, { d: 'M0 26V40H40', s: '#7d828c', w: 2.4 }, { d: 'M-26 0H-40', s: '#2a5fb8', w: 2.4 }, { d: circ(26), f: '#d9e6fb', s: '#2a5fb8' }, { d: 'M0 0V-15M0 0L13 7.500M0 0L-13 7.500', s: '#2a5fb8', w: 2.6 }, { d: 'M-34-12v-8l6 8v-8', s: '#2a5fb8', w: 1.8 }] },
+  { type: 'delta', name: 'Delta source', group: 'Sources', pins: [[40, -40], [40, 0], [40, 40]], h: 44, value: 'v', params: [{ ...V, label: 'Peak voltage, line to line', def: 563, max: 1000 }, F], parts: [{ d: 'M0-26V-40H40', s: '#8a4b1f', w: 2.4 }, { d: 'M26 0H40', w: 2.4 }, { d: 'M0 26V40H40', s: '#7d828c', w: 2.4 }, { d: circ(26), f: '#e6defa', s: '#6a3fb0' }, { d: 'M0-15L14 9H-14Z', s: '#6a3fb0', w: 2.6 }] },
   { type: 'ground', name: 'Ground', group: 'Sources', pins: [[0, -20]], h: 14, params: [], parts: [{ d: 'M0-20V0M-14 0H14M-9 6H9M-4 12H4' }] },
   { type: 'resistor', name: 'Resistor', group: 'Parts', pins: two, h: 12, value: 'r', params: [{ k: 'r', label: 'Resistance', unit: 'Ω', def: 1000, min: 0.1, max: 1e7, log: true }], parts: [{ d: 'M-26-9H26V9H-26Z', f: '#f3dfbd', s: 'none' }, { d: 'M-40 0H-24L-20-8L-12 8L-4-8L4 8L12-8L20 8L24 0H40', s: '#8a5a1c' }] },
   { type: 'capacitor', name: 'Capacitor', group: 'Parts', pins: two, h: 18, value: 'c', params: [{ k: 'c', label: 'Capacitance', unit: 'F', def: 10e-6, min: 1e-12, max: 0.1, log: true }], parts: [{ d: 'M-40 0H-5M5 0H40' }, { d: 'M-5-16V16M5-16V16', s: '#1f7a8c', w: 3.4 }] },
@@ -36,6 +38,8 @@ export const DEFS: Def[] = [
   { type: 'output', name: 'Output', group: 'Logic', pins: [[-40, 0]], h: 16, params: [], parts: [{ d: 'M-40 0H-14' }, { d: circ(14), f: '#eceef4' }] },
 ]
 export const DEF: Record<string, Def> = Object.fromEntries(DEFS.map(d => [d.type, d]))
+/** Three-phase sources: star has a neutral, delta doesn't. */
+export const is3 = (t: string) => t === 'three' || t === 'delta'
 export const newComp = (id: string, type: string, x: number, y: number, rot = 0): Comp => ({ t: 'comp', id, type, x, y, rot, p: Object.fromEntries(DEF[type].params.map(p => [p.k, p.def])) })
 /** How far the pins sit from the middle. Parts drawn longer get longer leads. */
 export const span = (c: Comp) => c.len ?? (c.type === 'ground' ? 20 : 40)

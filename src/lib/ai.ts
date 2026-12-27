@@ -2,13 +2,22 @@ import type { Item, Wire } from './types'
 import { DEF, newComp, pinPos } from '../circuit/parts'
 import { useStore } from './store'
 import { parseUnit, uid } from './util'
-export class NoKey extends Error { constructor() { super('Add an API key in Settings to use this.') } }
+import { askLocal, localState, onlyJson } from './local'
+import { native } from './native'
+/** The chosen AI isn't set up yet: a missing key, or no model on the tablet. */
+export class NoKey extends Error { constructor(m = 'Add an API key in Settings to use this.') { super(m) } }
 type Schema = Record<string, unknown>
 const GEMINI = 'gemini-helium', CLAUDE = 'claude-opus-5-6'
-export const aiName = () => useStore.getState().settings.aiProvider === 'claude' ? 'Claude' : 'Gemini'
+export const aiName = () => useStore.getState().settings.aiProvider === 'claude' ? 'Claude' : useStore.getState().settings.aiProvider === 'local' ? 'The AI on this tablet' : 'Gemini'
 /** One request with an optional picture (PNG, base64) and optional JSON schema. */
 export async function askAI(prompt: string, png?: string, schema?: Schema): Promise<string> {
-  const s = useStore.getState().settings; if (!navigator.onLine) throw new Error("You're offline. This needs an internet connection.")
+  const s = useStore.getState().settings
+  if (s.aiProvider === 'local') {
+    if (!native) throw new NoKey('AI on the tablet only works in the Android app. Choose Gemini or Claude in Settings to use it here.')
+    if ((await localState(s.localModel)).state !== 'ready') throw new NoKey('Download an AI model in Settings first.')
+    return askLocal(s.localModel, prompt, png, schema)
+  }
+  if (!navigator.onLine) throw new Error("You're offline. This needs an internet connection.")
   if (s.aiProvider === 'gemini') {
     if (!s.geminiKey) throw new NoKey()
     // The optional Api-Revision header is left out on purpose: Google blocks it for requests made from inside an app.
@@ -29,7 +38,7 @@ export async function askAI(prompt: string, png?: string, schema?: Schema): Prom
   } catch (e) { if (e instanceof Anthropic.APIConnectionError) throw new Error("Couldn't reach Claude. Check your connection."); if (e instanceof Anthropic.APIError) throw new Error(friendly(e.status ?? 0, e.message)); throw e }
 }
 const friendly = (st: number, m?: string) => st === 401 || st === 403 || /api key/i.test(m ?? '') ? `${aiName()} rejected the API key. Check it in Settings.` : st === 429 ? `${aiName()}'s usage limit was reached. Wait a little and try again.` : st >= 500 ? `${aiName()} is having trouble right now. Try again shortly.` : m || `Something went wrong (error ${st}).`
-const json = async <T,>(p: string, png: string | undefined, s: Schema): Promise<T> => { const t = await askAI(p, png, s); try { return JSON.parse(t) } catch { throw new Error("The answer wasn't in a usable format. Try again.") } }
+const json = async <T,>(p: string, png: string | undefined, s: Schema): Promise<T> => { const t = await askAI(p, png, s); try { return JSON.parse(useStore.getState().settings.aiProvider === 'local' ? onlyJson(t) : t) } catch { throw new Error("The answer wasn't in a usable format. Try again.") } }
 const obj = (properties: Record<string, unknown>): Schema => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false }), arr = (items: unknown) => ({ type: 'array', items }), str = { type: 'string' }, num = { type: 'number' }
 
 export const readHandwriting = (png: string) => askAI('Transcribe the handwriting in this notebook page to Markdown. Keep the headings, lists and layout order. Write equations as plain text with Unicode symbols. Turn handwritten checkboxes into "- [ ] " or "- [x] " lines. Do not add hashtags, comments or anything that is not on the page. Answer with the Markdown only.', png)

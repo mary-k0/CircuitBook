@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
-import { ask, back, deleteFolder, deleteNotebook, duplicateNotebook, go, newDraft, patchNotebook, quickNote, setS, toast, useSettings, useStore } from '../lib/store'
+import { ask, back, deleteFolder, deleteNotebook, duplicateNotebook, go, patchNotebook, setS, toast, useSettings, useStore } from '../lib/store'
 import type { Folder, Notebook } from '../lib/types'
 import { ago, uid } from '../lib/util'
 import { Btn, Empty, Field, IconBtn, Sheet, Swatches } from '../ui/kit'
 import { CoverView, FolderIcon } from '../ui/art'
+import { PlusMenu } from '../ui/Plus'
 import { FolderSuggest } from '../ui/folders'
 import { EMBLEMS, Icon } from '../theme/icons'
 const FCOL = ['#e0a93f', '#d9774a', '#c4506a', '#a86bc4', '#6b74d6', '#4a90c9', '#3f9a94', '#5f9a55', '#8a7a68', '#6d7482']
-export const newNotebook = (folder: string | null) => { useStore.setState({ draft: newDraft(folder) }); go({ s: 'new' }) }
 const fmt = (n: Notebook) => n.mode === 'paged' ? `${n.size} · ${n.pages.length} ${n.pages.length === 1 ? 'page' : 'pages'}` : n.mode === 'scroll' ? 'Endless scroll' : 'Whiteboard'
 
 export function NotebookGrid({ list }: { list: Notebook[] }) {
@@ -45,12 +45,11 @@ export function Library({ folder }: { folder: string | null }) {
   const { folders, notebooks } = useStore(), view = useSettings().view, [q, setQ] = useState(''), [edit, setEdit] = useState<Folder | 'new' | null>(null), cur = folders.find(f => f.id === folder)
   const path = useMemo(() => { const p: Folder[] = []; let f = cur; while (f) { p.unshift(f); f = folders.find(x => x.id === f!.parentId) } return p }, [cur, folders])
   const s = q.trim().toLowerCase(), fs = folders.filter(f => s ? f.name.toLowerCase().includes(s) : f.parentId === folder), ns = notebooks.filter(n => s ? (n.title + ' ' + n.tags.join(' ') + ' ' + Object.values(n.notes ?? {}).join(' ')).toLowerCase().includes(s) : n.folderId === folder).sort((a, b) => b.updated - a.updated)
-  return <div className="page"><header className="page-head">{cur && <IconBtn icon="back" label="Back" onClick={() => back()} />}<div className="grow"><h1>{cur?.name ?? 'Library'}</h1>{path.length > 1 && <nav className="crumbs">{path.slice(0, -1).map(f => <button key={f.id} onClick={() => go({ s: 'library', folder: f.id })}>{f.name}</button>)}</nav>}</div>
-    <Field icon="search" value={q} set={setQ} placeholder="Search notebooks" /><div className="seg"><IconBtn icon="grid" label="Large icons" on={view === 'grid'} onClick={() => setS({ view: 'grid' })} /><IconBtn icon="list" label="List" on={view === 'list'} onClick={() => setS({ view: 'list' })} /></div></header>
-    <div className="row cta"><Btn kind="primary" icon="plus" onClick={() => newNotebook(folder)}>New notebook</Btn><Btn icon="note" onClick={() => quickNote(folder)}>Quick note</Btn><Btn icon="folderPlus" onClick={() => setEdit('new')}>New folder</Btn></div>
+  return <div className="page has-plus"><header className="page-head">{cur && <IconBtn icon="back" label="Back" onClick={() => back()} />}<div className="grow"><h1>{cur?.name ?? 'Library'}</h1>{path.length > 1 && <nav className="crumbs">{path.slice(0, -1).map(f => <button key={f.id} onClick={() => go({ s: 'library', folder: f.id })}>{f.name}</button>)}</nav>}</div>
+    <Field icon="search" value={q} set={setQ} placeholder="Search notebooks" /><IconBtn icon="folderPlus" label="New folder" onClick={() => setEdit('new')} /><div className="seg"><IconBtn icon="grid" label="Large icons" on={view === 'grid'} onClick={() => setS({ view: 'grid' })} /><IconBtn icon="list" label="List" on={view === 'list'} onClick={() => setS({ view: 'list' })} /></div></header>
     {!!fs.length && <div className={view === 'grid' ? 'folder-grid' : 'folder-list'}>{fs.map(f => { const c = notebooks.filter(n => n.folderId === f.id).length + folders.filter(x => x.parentId === f.id).length; return <div key={f.id} className="folder-wrap" onContextMenu={e => { e.preventDefault(); setEdit(f) }}><button className="folder" onClick={() => { setQ(''); go({ s: 'library', folder: f.id }) }}><FolderIcon f={f} /><span>{f.name}<small>{c} {c === 1 ? 'item' : 'items'}</small></span></button><button className="mini" aria-label={'Edit folder ' + f.name} onClick={() => setEdit(f)}><Icon n="edit" size={18} plain /></button></div> })}</div>}
-    {ns.length ? <NotebookGrid list={ns} /> : !fs.length && (s ? <Empty icon="search" title={`Nothing matches “${q.trim()}”`} /> : <Empty icon="book" title={cur ? 'This folder is empty' : 'Your shelf is empty'}><p>Create a notebook to start writing.</p></Empty>)}
-    {edit && <FolderSheet folder={edit === 'new' ? undefined : edit} parent={folder} close={() => setEdit(null)} />}</div>
+    {ns.length ? <NotebookGrid list={ns} /> : !fs.length && (s ? <Empty icon="search" title={`Nothing matches “${q.trim()}”`} /> : <Empty icon="book" title={cur ? 'This folder is empty' : 'Your shelf is empty'}><p>Tap the plus to start a note or upload a book.</p></Empty>)}
+    {edit && <FolderSheet folder={edit === 'new' ? undefined : edit} parent={folder} close={() => setEdit(null)} />}<PlusMenu folder={folder} /></div>
 }
 export function Favorites() { const l = useStore(s => s.notebooks).filter(n => n.favorite); return <div className="page"><header className="page-head"><h1>Favourites</h1></header>{l.length ? <NotebookGrid list={l} /> : <Empty icon="favorites" title="No favourites yet"><p>Tap the star on a notebook to keep it here.</p></Empty>}</div> }
 export function Tags({ tag }: { tag?: string }) {

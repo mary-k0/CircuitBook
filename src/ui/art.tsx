@@ -19,6 +19,14 @@ export const POS = { x: 0.5, y: 0.5, z: 1 }
 const place = (c: Cover) => { const p = c.pos ?? POS; return { objectPosition: `${p.x * 100}% ${p.y * 100}%`, transformOrigin: `${p.x * 100}% ${p.y * 100}%`, transform: `scale(${p.z})` } }
 /** Scenes are drawn 3 wide by 1 high, so on a 3:4 cover they are four covers wide. */
 const placeScene = (c: Cover) => { const p = c.pos ?? POS; return { width: 400 * p.z + '%', height: 100 * p.z + '%', left: -p.x * (4 * p.z - 1) * 100 + '%', top: -p.y * (p.z - 1) * 100 + '%' } }
+/** Ways to set the title on a cover. */
+export const TITLES: [string, string][] = [['label', 'Label'], ['big', 'Big letters'], ['classic', 'Classic'], ['band', 'Band'], ['foot', 'Bottom strip'], ['frame', 'Frame'], ['side', 'Sideways'], ['ribbon', 'Ribbon'], ['script', 'Handwritten']]
+const BOXED = ['label', 'band', 'foot', 'ribbon']
+function titleLook(c: Cover): { color: string; textShadow?: string; background?: string } {
+  const k = c.title ?? 'label', deep = mix(c.color, '#20141c', 0.55), ink = contrast('#fffdf8', deep) > 4.5 ? deep : '#33262c', own = c.titleColor
+  if (BOXED.includes(k)) { if (k === 'label') return { color: own ?? ink, ...(own && contrast(own, '#fffdf8') < 3 ? { background: '#2a2026' } : {}) }; const bg = own && lum(own) < 0.3 ? '#fffdf8' : ink; return { color: own ?? '#ffffff', background: bg } }
+  const art = c.kind === 'image' || c.kind === 'scene' || c.kind === 'pattern', color = own ?? (art || contrast('#ffffff', c.color) > 3 ? '#ffffff' : ink); return { color, ...(art ? { textShadow: lum(color) > 0.4 ? '0 0 3px #000b,0 1px 8px #000a' : '0 0 3px #fffd,0 0 8px #fffc' } : {}) }
+}
 export const CoverView = memo(function CoverView({ cover: c, title, className = '', note }: { cover: Cover; title?: string; className?: string; note?: Look }) {
   const [src, setSrc] = useState<string | null>(c.url ?? null); useEffect(() => { let live = true; if (c.blob) blobURL(c.blob).then(u => live && setSrc(u ?? c.url ?? null)); else setSrc(c.url ?? null); return () => { live = false } }, [c.blob, c.url])
   if (c.kind === 'none') return <div className={'cover plain ' + className}>{note ? <FirstPage n={note} /> : <><i /><i /><i /><i /></>}{!!c.ink.length && <Ink strokes={c.ink} />}</div>
@@ -26,7 +34,7 @@ export const CoverView = memo(function CoverView({ cover: c, title, className = 
   return <div className={'cover ' + className} style={{ background: c.color, ...pat }}>
     {c.kind === 'scene' && <span className="cover-scene" style={placeScene(c)}><Scene id={c.scene!} className="cover-fill" /></span>}{c.kind === 'image' && src && <img className="cover-fill" src={src} style={place(c)} alt="" draggable={false} />}
     {!!c.ink.length && <Ink strokes={c.ink} />}<i className="spine" />
-    {c.label && title != null && <span className="cover-label" style={{ color: contrast('#fffdf8', mix(c.color, '#20141c', 0.55)) > 4.5 ? mix(c.color, '#20141c', 0.55) : '#33262c' }}>{title}</span>}</div>
+    {c.label && title != null && <span className={'cover-label t-' + (c.title ?? 'label')} style={titleLook(c)}><span>{title}</span></span>}</div>
 })
 export function FolderIcon({ f }: { f: Pick<Folder, 'icon' | 'color'> }) {
   const E = EMBLEMS[f.icon]?.[1], dk = mix(f.color, '#1c1220', 0.28), lt = mix(f.color, '#ffffff', 0.28), ink = lum(lt) > 0.35 ? mix(f.color, '#140c18', 0.72) : '#ffffff'

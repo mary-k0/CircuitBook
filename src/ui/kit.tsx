@@ -13,8 +13,8 @@ export function Check({ on, set, label, hint }: { on: boolean; set: (v: boolean)
 export function Btn({ icon, children, kind = '', onClick, disabled, title }: { icon?: string; children?: ReactNode; kind?: string; onClick?: () => void; disabled?: boolean; title?: string }) {
   return <button className={'btn ' + kind} onClick={onClick} disabled={disabled} title={title} aria-label={title}>{icon && <Icon n={icon} size={20} plain />}{children && <span>{children}</span>}</button>
 }
-export function IconBtn({ icon, label, on, onClick, disabled, size = 24, children }: { icon?: string; label: string; on?: boolean; onClick?: () => void; disabled?: boolean; size?: number; children?: ReactNode }) {
-  return <button className={'ib' + (on ? ' on' : '')} aria-label={label} title={label} aria-pressed={on} onClick={onClick} disabled={disabled}>{children ?? <Icon n={icon!} size={size} />}</button>
+export function IconBtn({ icon, label, on, onClick, disabled, size = 24, children, tool }: { tool?: string; icon?: string; label: string; on?: boolean; onClick?: () => void; disabled?: boolean; size?: number; children?: ReactNode }) {
+  return <button data-tool={tool} className={'ib' + (on ? ' on' : '')} aria-label={label} title={label} aria-pressed={on} onClick={onClick} disabled={disabled}>{children ?? <Icon n={icon!} size={size} />}</button>
 }
 /** Side-by-side choices with a picture each. Used everywhere a menu would otherwise be. */
 export function Tiles<T extends string>({ value, set, items, className = '' }: { value: T; set: (v: T) => void; items: { id: T; label: string; art: ReactNode; sub?: string }[]; className?: string }) {
@@ -30,10 +30,15 @@ export function ColorPicker({ value, set }: { value: string; set: (c: string) =>
 }
 function toHsv(hex: string): [number, number, number] { const n = parseInt(hex.slice(1, 7), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255, M = Math.max(r, g, b), d = M - Math.min(r, g, b); const h = !d ? 0 : M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, M ? d / M : 0, M] }
 function fromHsv(h: number, s: number, v: number) { const f = (n: number) => { const k = (n + h / 60) % 6; return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255).toString(16).padStart(2, '0') }; return '#' + f(5) + f(3) + f(1) }
+/** Any colour on one line: hue, strength and brightness. */
+export function MixColor({ value, set }: { value: string; set: (c: string) => void }) {
+  const [h, s, v] = toHsv(value), [hue, setHue] = useState(h), hu = s < 0.02 || v < 0.02 ? hue : h, bar = (name: string, u: number, bg: string, f: (u: number) => void) => <label key={name}><input type="range" className="mix" aria-label={name} min={0} max={1} step={0.005} value={u} style={{ background: bg }} onChange={e => f(+e.target.value)} /><small>{name}</small></label>
+  return <div className="mixer"><i className="now-dot" style={{ background: value }} />{bar('Hue', hu / 359, 'linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)', u => { setHue(u * 359); set(fromHsv(u * 359, s < 0.02 ? 0.7 : s, v < 0.02 ? 0.7 : v)) })}{bar('Strength', s, `linear-gradient(to right,${fromHsv(hu, 0, v)},${fromHsv(hu, 1, v)})`, u => set(fromHsv(hu, u, v)))}{bar('Brightness', v, `linear-gradient(to right,#000,${fromHsv(hu, s, 1)})`, u => set(fromHsv(hu, s, u)))}</div>
+}
 export function Swatches({ colors, value, set, more = true }: { colors: string[]; value: string; set: (c: string) => void; more?: boolean }) {
   const [open, setOpen] = useState(false)
   return <><div className="swatches">{colors.map(c => <button key={c} className={'sw' + (c === value ? ' on' : '')} style={{ background: c }} aria-label={'Colour ' + c} onClick={() => set(c)} />)}
-    {more && <button className={'sw sw-more' + (open || !colors.includes(value) ? ' on' : '')} aria-label="More colours" aria-expanded={open} onClick={() => setOpen(!open)} />}</div>{open && <ColorPicker value={value} set={set} />}</>
+    {more && <button className={'sw sw-more' + (open || (value && !colors.includes(value)) ? ' on' : '')} aria-label="More colours" aria-expanded={open} onClick={() => setOpen(!open)} />}</div>{open && <ColorPicker value={value || '#ffffff'} set={set} />}</>
 }
 /** Size control: a wedge that grows, with a nib the real size of the line riding along it. */
 export function Wedge({ value, min, max, set, color = 'currentColor', label, zoom = 1, unit, width = 210, digits = 1 }: { value: number; min: number; max: number; set: (v: number) => void; color?: string; label: string; zoom?: number; unit?: (v: number) => string; width?: number; digits?: number }) {

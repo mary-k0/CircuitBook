@@ -3,7 +3,7 @@ import type { Notebook } from '../lib/types'
 import { pageGet } from '../lib/db'
 import { useStore } from '../lib/store'
 import { lum, MM } from '../lib/util'
-import { bounds, compMap, drawItems, preload, union } from '../editor/render'
+import { bounds, compMap, drawBook, drawItems, preloadBook, preload, union } from '../editor/render'
 import { drawPaper, SIZES } from '../editor/paper'
 export type Look = Pick<Notebook, 'mode' | 'size' | 'orientation' | 'paper'> & Partial<Pick<Notebook, 'id' | 'pages' | 'updated'>>
 const W = 480, H = 640, done = new Map<string, { k: string; url: string }>()
@@ -16,6 +16,7 @@ async function draw(n: Look, colored: boolean): Promise<string> {
   const k = W / v.w; c.setTransform(k, 0, 0, k, -v.x * k, -v.y * k)
   if (p?.pdf) { c.fillStyle = '#fff'; c.fillRect(v.x, v.y, v.w, v.h); const { renderPdf } = await import('../editor/pdf'); c.drawImage(await renderPdf(p.pdf.blob, p.pdf.page, W), 0, 0, w, h) }
   else drawPaper(c, v, n.mode === 'board' ? null : { x: 0, y: 0, w, h: Math.max(h, v.h) }, paper, k) // a wide page's paper carries on down to fill the cover
+  if (p?.book) { await preloadBook(p.book); drawBook(c, p.book, lum(paper.tint) < 0.25) }
   drawItems(c, items, { dark: lum(paper.tint) < 0.25 && !p?.pdf, colored }); return cv.toDataURL('image/png')
 }
 export function FirstPage({ n }: { n: Look }) {

@@ -1,6 +1,6 @@
 import { getStroke } from 'perfect-freehand'
-import type { Comp, Item, PenId, Pt, Shape, Stroke, Tape, Wire } from '../lib/types'
-import { DEF, pinPos, route, span } from '../circuit/parts'
+import type { BookBit, Comp, Item, PenId, Pt, Shape, Stroke, Tape, TextItem, Wire } from '../lib/types'
+import { DEF, is3, pinPos, route, span } from '../circuit/parts'
 import type { Sim } from '../circuit/solver'
 import { blobURL } from '../lib/db'
 import { fmtUnit, hexA } from '../lib/util'
@@ -46,7 +46,7 @@ function pencilFill(c: C, color: string) {
 export const dashes = (d: Stroke['dash'], w: number) => d === 'dashed' ? [w * 3 + 6, w * 2 + 5] : d === 'dotted' ? [0.01, w * 2 + 3] : []
 export function drawStroke(c: C, s: Stroke, dark = false, live = false) {
   let p = live ? undefined : paths.get(s); if (!p) { p = outline(s, live); if (!live) paths.set(s, p) }
-  if (s.pen === 'highlighter') { c.save(); c.globalCompositeOperation = dark ? 'source-over' : 'multiply'; c.globalAlpha = dark ? 0.38 : 0.6; c.strokeStyle = s.color; c.lineWidth = s.width; c.lineCap = 'butt'; c.lineJoin = 'round'; c.stroke(p); c.restore(); return }
+  if (s.pen === 'highlighter') { c.save(); c.globalCompositeOperation = dark ? 'source-over' : 'multiply'; c.globalAlpha = dark ? 0.38 : 0.6; c.strokeStyle = s.color; c.lineWidth = s.width; c.lineCap = 'butt'; c.lineJoin = 'round'; c.stroke(p); c.restore(); if (s.ear) { const b = bounds(s); drawEar(c, b.x + b.w - s.width / 2, b.y, Math.min(30, Math.max(16, s.width * 0.9)), s.color) } return }
   if (s.pen === 'liner') { c.save(); c.strokeStyle = s.color; c.lineWidth = s.width; c.lineCap = s.dash === 'dashed' ? 'butt' : 'round'; c.setLineDash(dashes(s.dash, s.width)); c.stroke(p); c.restore(); return }
   c.fillStyle = s.pen === 'pencil' ? pencilFill(c, s.color) : s.color; c.fill(p)
 }
@@ -86,7 +86,7 @@ export function drawComp(c: C, k: Comp, colored: boolean, ink: string, sim?: Sim
   if (k.type === 'input' || k.type === 'output') { upright(); c.fillStyle = on ? '#0d3a1c' : colored ? '#2a2c36' : ink; c.font = '700 15px "JetBrains Mono Variable", monospace'; c.fillText(k.type === 'output' && !sim ? '?' : on ? '1' : '0', 0, 1) }
   else if (d.value || k.type === 'voltmeter' || k.type === 'ammeter') {
     upright(); const side = Math.round(k.rot / 90) % 2 !== 0; let txt = d.value ? fmtUnit(k.p[d.value], d.params.find(p => p.k === d.value)!.unit) : ''
-    if (k.type === 'ac') txt += ', ' + fmtUnit(k.p.f, 'Hz'); if (sim && k.type === 'voltmeter') txt = fmtUnit(sim.v(k.id), 'V'); if (sim && k.type === 'ammeter') txt = fmtUnit(sim.i(k.id), 'A')
+    if (k.type === 'ac' || is3(k.type)) txt += ', ' + fmtUnit(k.p.f, 'Hz'); if (k.p.ph) txt += `, ${k.p.ph}°`; if (sim && k.type === 'voltmeter') txt = fmtUnit(sim.v(k.id), 'V'); if (sim && k.type === 'ammeter') txt = fmtUnit(sim.i(k.id), 'A')
     if (txt) { c.fillStyle = ink; c.font = '600 11px "JetBrains Mono Variable", monospace'; if (side) { c.textAlign = 'left'; c.fillText(txt, d.h + 6, 0) } else c.fillText(txt, 0, d.h + 11) }
   }
   c.restore()
@@ -94,6 +94,30 @@ export function drawComp(c: C, k: Comp, colored: boolean, ink: string, sim?: Sim
 export function drawWire(c: C, w: Wire, comps: Map<string, Comp>, ink: string) { const r = route(w, comps); c.strokeStyle = ink; c.lineWidth = 2; c.lineCap = c.lineJoin = 'round'; c.beginPath(); r.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke() }
 export function drawJunctions(c: C, sim: Sim, ink: string) { const n = new Map<string, number>(); for (const s of sim.segs) for (const p of [s.pts[0], s.pts[s.pts.length - 1]]) { const k = Math.round(p[0]) + ',' + Math.round(p[1]); n.set(k, (n.get(k) ?? 0) + 1) } for (const q of sim.comps) DEF[q.type].pins.forEach((_, i) => { const p = pinPos(q, i), k = Math.round(p[0]) + ',' + Math.round(p[1]); n.set(k, (n.get(k) ?? 0) + 1) }); c.fillStyle = ink; for (const [k, v] of n) if (v > 2) { const [x, y] = k.split(',').map(Number); c.beginPath(); c.arc(x, y, 3.6, 0, 7); c.fill() } }
 export const FONT = '"Plus Jakarta Sans Variable", sans-serif'
+/** Fonts for text boxes. All of them come with the app or with Android. */
+export const FONTS: Record<string, [string, string]> = { clean: ['Clean', FONT], title: ['Headline', '"Bricolage Grotesque Variable", sans-serif'], serif: ['Book', 'Georgia, "Noto Serif", serif'], script: ['Script', '"Dancing Script", "Segoe Script", cursive'], mono: ['Typewriter', '"JetBrains Mono Variable", monospace'] }
+export const textFamily = (i: { font?: string }) => (FONTS[i.font ?? 'clean'] ?? FONTS.clean)[1]
+export const textFont = (i: { size: number; font?: string; b?: boolean; i?: boolean }) => `${i.i ? 'italic ' : ''}${i.b ? 800 : 500} ${i.size}px ${textFamily(i)}`
+let ruler: C | null = null
+/** The same text box, tall enough for its words. */
+export function fitText(i: TextItem): TextItem { ruler ??= document.createElement('canvas').getContext('2d')!; ruler.font = textFont(i); return { ...i, h: wrapText(ruler, i.text, i.w).length * i.size * 1.35 } }
+function drawText(c: C, i: TextItem) {
+  c.save(); c.translate(i.x + i.w / 2, i.y + i.h / 2); c.rotate(i.rot * Math.PI / 180); c.font = textFont(i); c.textBaseline = 'top'; const lh = i.size * 1.35, T = Math.max(1, i.size / 15)
+  wrapText(c, i.text, i.w).forEach((l, k) => { const w = c.measureText(l).width, x = -i.w / 2 + (i.align === 'center' ? (i.w - w) / 2 : i.align === 'right' ? i.w - w : 0), y = -i.h / 2 + k * lh; if (i.bg && l.trim()) { c.fillStyle = i.bg; c.beginPath(); c.roundRect(x - i.size * 0.25, y - i.size * 0.14, w + i.size * 0.5, lh, i.size * 0.18); c.fill() } c.fillStyle = i.color; c.fillText(l, x, y); if (i.u) c.fillRect(x, y + i.size * 1.08, w, T); if (i.s) c.fillRect(x, y + i.size * 0.58, w, T) }); c.restore()
+}
+/** The colour of the folded corner, taken from the newest highlight that folds the page. */
+export const earOf = (items: Item[]): string | null => { for (let k = items.length - 1; k >= 0; k--) { const i = items[k]; if (i.t === 'stroke' && i.ear) return i.color } return null }
+/** A folded corner whose tip is the top right of the page, or of a highlight. */
+export function drawEar(c: C, x: number, y: number, s: number, color: string, behind?: string, left = false) {
+  c.save(); if (left) { c.translate(x, 0); c.scale(-1, 1); c.translate(-x, 0) } c.lineJoin = 'round'; if (behind) { c.fillStyle = behind; c.beginPath(); c.moveTo(x - s, y - 1); c.lineTo(x + 1, y - 1); c.lineTo(x + 1, y + s); c.closePath(); c.fill() }
+  c.shadowColor = 'rgba(20,16,30,.35)'; c.shadowBlur = s * 0.25; c.shadowOffsetX = -s * 0.04; c.shadowOffsetY = s * 0.06; c.fillStyle = color; c.beginPath(); c.moveTo(x - s, y); c.lineTo(x, y + s); c.lineTo(x - s * 0.86, y + s * 0.86); c.closePath(); c.fill(); c.shadowColor = 'transparent'; c.fillStyle = behind ? 'rgba(20,16,30,.14)' : 'rgba(20,16,30,.26)'; c.fill(); c.restore()
+}
+/** The printed text and pictures of an imported book. */
+export function drawBook(c: C, bits: BookBit[], dark: boolean) {
+  c.save(); c.fillStyle = dark ? '#e9ecf4' : '#22242b'; c.textBaseline = 'top'; c.textAlign = 'left'
+  for (const b of bits) if (b.img) { const m = image(b.img); if (m) c.drawImage(m, b.x, b.y, b.w!, b.h!) } else { c.font = `${b.i ? 'italic ' : ''}${b.b ? 700 : 400} ${b.s}px ${FONT}`; c.fillText(b.t!, b.x, b.y + b.s! * 0.2) } c.restore()
+}
+export async function preloadBook(bits: BookBit[] = []) { for (const b of bits) if (b.img) for (let k = 0; k < 60 && !image(b.img); k++) await new Promise(r => setTimeout(r, 30)) }
 export function wrapText(c: C, text: string, w: number): string[] { const out: string[] = []; for (const para of text.split('\n')) { let l = ''; for (const word of para.split(' ')) { const t = l ? l + ' ' + word : word; if (l && c.measureText(t).width > w) { out.push(l); l = word } else l = t } out.push(l) } return out }
 export interface Opt { dark: boolean; colored: boolean; sim?: Sim | null; skip?: Set<string>; hideTape?: boolean }
 export function drawItems(c: C, items: Item[], o: Opt, vis?: (i: Item) => boolean) {
@@ -105,7 +129,7 @@ export function drawItems(c: C, items: Item[], o: Opt, vis?: (i: Item) => boolea
       case 'tape': tapes.push(i); break
       case 'shape': drawShape(c, i); break
       case 'image': { const m = image(i.blob); c.save(); c.translate(i.x + i.w / 2, i.y + i.h / 2); c.rotate(i.rot * Math.PI / 180); if (m) c.drawImage(m, -i.w / 2, -i.h / 2, i.w, i.h); else { c.fillStyle = hexA('#808898', 0.2); c.fillRect(-i.w / 2, -i.h / 2, i.w, i.h) } c.restore(); break }
-      case 'text': { c.save(); c.translate(i.x + i.w / 2, i.y + i.h / 2); c.rotate(i.rot * Math.PI / 180); c.fillStyle = i.color; c.font = `500 ${i.size}px ${FONT}`; c.textBaseline = 'top'; wrapText(c, i.text, i.w).forEach((l, k) => c.fillText(l, -i.w / 2, -i.h / 2 + k * i.size * 1.35)); c.restore(); break }
+      case 'text': drawText(c, i); break
       case 'wire': drawWire(c, i, comps, o.colored && !o.dark ? '#3a4668' : ink); break
       case 'comp': drawComp(c, i, o.colored, ink, o.sim); break
     }
