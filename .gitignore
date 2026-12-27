@@ -1,0 +1,17 @@
+*.jks
+*.keystore
+*.p12
+*.pem
+.claude
+CircuitBook-key
+android/**/build
+android/.gradle
+android/app/build
+android/app/src/main/assets
+android/app/src/main/assets/www
+android/build
+android/local.properties
+dist
+node_modules
+password.txt
+signing-key.txt

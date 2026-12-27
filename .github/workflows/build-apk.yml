@@ -1,0 +1,58 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apk
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+      - run: npx vite build
+      - name: Put the web app inside the Android app
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -r dist android/app/src/main/assets/www
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.13'
+      - name: Load the signing key
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "$KEY" | base64 -d > "$RUNNER_TEMP/key.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/key.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key is stored, so this APK gets a throwaway key. It can't update an installed copy, and Google Drive sign-in won't work. See the README."
+          fi
+      - name: Build the APK
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Publish the download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.run_number }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk CircuitBook.apk
+          gh release create "v1.0.$N" CircuitBook.apk --target "$GITHUB_SHA" --title "CircuitBook 1.0.$N" --notes "Download CircuitBook.apk on your tablet and open it to install."

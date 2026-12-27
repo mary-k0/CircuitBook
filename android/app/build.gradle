@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+// Set by the GitHub build when a signing key is stored in the repository's secrets.
+def keyFile = System.getenv('KEYSTORE_FILE')
+
+android {
+    namespace 'app.circuitbook'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.circuitbook'
+        minSdk 28
+        targetSdk 35
+        versionCode((System.getenv('BUILD_NUMBER') ?: '1') as int)
+        versionName "1.0.${System.getenv('BUILD_NUMBER') ?: '0'}"
+    }
+    signingConfigs {
+        if (keyFile) {
+            release {
+                storeFile file(keyFile)
+                storeType 'pkcs12'
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'circuitbook'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keyFile ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'com.google.android.gms:play-services-auth:21.4.0'
+}
