@@ -257,7 +257,7 @@ final class LocalAi {
         try {
             talking = c;
             if (stopped) throw new IOException("Stopped");
-            c.sendMessageStream(Contents.Companion.of(parts), new MessageCallback() {
+            c.sendMessageAsync(Contents.Companion.of(parts), new MessageCallback() {
                 private long shown;
 
                 @Override

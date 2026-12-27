@@ -43,5 +43,6 @@ dependencies {
     implementation 'androidx.core:core:1.17.0'
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'com.google.android.gms:play-services-auth:21.4.0'
-    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.21.0'
+    // 0.20 and later need Java 25 to build. Change this together with the model files in src/lib/local.ts.
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.19.1'
 }

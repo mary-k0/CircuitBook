@@ -38,7 +38,7 @@ Nothing has to be pasted into the app. It asks only for `drive.file`, so it can 
 
 Choose one in **Settings > AI**:
 
-- **On this tablet:** free and offline, in the Android app only. Download a Gemma 4 model (2.5 or 3.5 GB) once over Wi-Fi. It needs a 64-bit tablet with about 8 GB of memory. It runs with Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), and both are under the Apache 2.0 licence.
+- **On this tablet:** free and offline, in the Android app only. Download a Gemma 4 model (2.6 or 3.7 GB) once over Wi-Fi. It needs a 64-bit tablet with about 8 GB of memory. It runs with Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), and both are under the Apache 2.0 licence.
 - **Gemini or Claude:** paste your own API key. Keys stay on the device and are left out of backups. The provider bills usage to you.
 
 ## Develop

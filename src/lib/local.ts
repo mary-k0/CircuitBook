@@ -1,11 +1,11 @@
 /* AI that runs on the tablet itself, in the Android app. The model is downloaded once; nothing is sent anywhere after that. */
 import { call, native } from './native'
 export type LocalId = 'gemma-e2b' | 'gemma-e4b'
-/** Pinned to one published version, and checked against `sha` after the download. */
+/** Pinned to the version that was current when the LiteRT-LM release in build.gradle came out (later files may need a newer one), and checked against `sha` after the download. */
 const file = (repo: string, commit: string, name: string) => `https://huggingface.co/litert-community/${repo}/resolve/${commit}/${name}`
 export const MODELS: Record<LocalId, { name: string; hint: string; size: number; ram: number; url: string; sha: string }> = {
-  'gemma-e2b': { name: 'Gemma 4 small', hint: 'Faster. Best for most tablets', size: 2481831936, ram: 7, url: file('gemma-4-E2B-it-litert-lm', 'c6a1202a829ddd234650c1adaebfa7215c935c8b', 'gemma-4-E2B-it.litertlm'), sha: '3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415' },
-  'gemma-e4b': { name: 'Gemma 4 large', hint: 'More careful, but slower', size: 3486040064, ram: 10.5, url: file('gemma-4-E4B-it-litert-lm', 'b36a48015f01c40eb6f973fc4dd3b7e67d1f734e', 'gemma-4-E4B-it.litertlm'), sha: '5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d' },
+  'gemma-e2b': { name: 'Gemma 4 small', hint: 'Faster. Best for most tablets', size: 2588147712, ram: 7, url: file('gemma-4-E2B-it-litert-lm', '3d48132a00cf76de57d926de30f5c5c5ed9b8c0d', 'gemma-4-E2B-it.litertlm'), sha: '181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c' },
+  'gemma-e4b': { name: 'Gemma 4 large', hint: 'More careful, but slower', size: 3659530240, ram: 10.5, url: file('gemma-4-E4B-it-litert-lm', '71064b01bd5e2bfd9a5f9dd52df86ae4800138c1', 'gemma-4-E4B-it.litertlm'), sha: '0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0' },
 }
 export interface LocalState { possible: boolean; ram: number; free: number; state: 'none' | 'waiting' | 'downloading' | 'checking' | 'ready' | 'failed'; done?: number; why?: string }
 export const localState = (id: LocalId) => call<LocalState>('aiStatus', { model: id })
